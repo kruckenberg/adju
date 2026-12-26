@@ -1,5 +1,9 @@
-# Colocated private research
+# Agent scratchpad
+.work/
+
+# Co-located private research, fixtures
 research/
+local-fixtures/
 
 # Beads / Dolt files (added by bd init)
 .dolt/
