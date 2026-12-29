@@ -1,0 +1,49 @@
+{
+  "schema_version": "meta.v1",
+  "merge_base_sha": "1111111111111111111111111111111111111111",
+  "head_sha": "2222222222222222222222222222222222222222",
+  "summary": {
+    "files_changed": 5,
+    "additions": 18,
+    "deletions": 10,
+    "binary_files": 1
+  },
+  "files": [
+    {
+      "status": "added",
+      "path": "assets/logo.png",
+      "additions": 0,
+      "deletions": 0,
+      "binary": true
+    },
+    {
+      "status": "added",
+      "path": "docs/café.md",
+      "additions": 12,
+      "deletions": 0,
+      "binary": false
+    },
+    {
+      "status": "deleted",
+      "path": "legacy/old.txt",
+      "additions": 0,
+      "deletions": 7,
+      "binary": false
+    },
+    {
+      "status": "modified",
+      "path": "src/app.go",
+      "additions": 5,
+      "deletions": 2,
+      "binary": false
+    },
+    {
+      "status": "renamed",
+      "path": "src/new_name.go",
+      "old_path": "src/old_name.go",
+      "additions": 1,
+      "deletions": 1,
+      "binary": false
+    }
+  ]
+}
