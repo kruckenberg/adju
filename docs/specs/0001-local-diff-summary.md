@@ -2,7 +2,7 @@
 
 - **Status:** Draft
 - **Date:** 2026-12-26
-- **ADRs:** 
+- **ADRs:**
   - [0001](../adr/0001-go-headless-core.md)
   - [0002](../adr/0002-loopback-before-wails.md)
   - [0003](../adr/0003-pure-go-sqlite.md)
