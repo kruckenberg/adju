@@ -1,0 +1,174 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/kruckenberg/adju/schemas/meta.v1.json",
+  "title": "adju meta.v1 diff metadata artifact",
+  "description": "Deterministic metadata for the committed three-dot diff merge_base_sha..head_sha. Contains no machine-local paths or timestamps. files must be sorted lexicographically by normalized UTF-8 path, then old_path and status.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "merge_base_sha",
+    "head_sha",
+    "summary",
+    "files"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Contract version identifier for this artifact.",
+      "const": "meta.v1"
+    },
+    "merge_base_sha": {
+      "$ref": "#/$defs/sha",
+      "description": "Object ID of git merge-base between the resolved base tip and head."
+    },
+    "head_sha": {
+      "$ref": "#/$defs/sha",
+      "description": "Object ID of the resolved head ref."
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "files": {
+      "description": "Changed files in merge_base_sha..head_sha, ordered by path (then old_path and status).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/file"
+      },
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "sha": {
+      "type": "string",
+      "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+      "description": "Lowercase hexadecimal git object ID: 40 characters for SHA-1 or 64 characters for SHA-256."
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "files_changed",
+        "additions",
+        "deletions",
+        "binary_files"
+      ],
+      "properties": {
+        "files_changed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "additions": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Sum of text-file additions; binary files contribute 0."
+        },
+        "deletions": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Sum of text-file deletions; binary files contribute 0."
+        },
+        "binary_files": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Count of file entries with binary=true."
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "path",
+        "additions",
+        "deletions",
+        "binary"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "added",
+            "copied",
+            "deleted",
+            "modified",
+            "renamed",
+            "type_changed"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Normalized valid UTF-8 display path (new path for renames/copies, deleted path for deletions)."
+        },
+        "old_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Previous path for renamed and copied entries; omitted otherwise."
+        },
+        "additions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "deletions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "binary": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "copied",
+                  "renamed"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "old_path"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "old_path"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "binary"
+            ],
+            "properties": {
+              "binary": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "additions": {
+                "const": 0
+              },
+              "deletions": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}
