@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -300,6 +301,52 @@ func TestMetaV1RejectsInvalid(t *testing.T) {
 			},
 		},
 		{
+			name: "summary files_changed mismatch",
+			mutate: func(t *testing.T, obj map[string]any) {
+				obj["summary"].(map[string]any)["files_changed"] = 999
+			},
+		},
+		{
+			name: "summary additions mismatch",
+			mutate: func(t *testing.T, obj map[string]any) {
+				obj["summary"].(map[string]any)["additions"] = 19
+			},
+		},
+		{
+			name: "summary deletions mismatch",
+			mutate: func(t *testing.T, obj map[string]any) {
+				obj["summary"].(map[string]any)["deletions"] = 11
+			},
+		},
+		{
+			name: "summary binary_files mismatch",
+			mutate: func(t *testing.T, obj map[string]any) {
+				obj["summary"].(map[string]any)["binary_files"] = 0
+			},
+		},
+		{
+			name: "unsorted files",
+			mutate: func(t *testing.T, obj map[string]any) {
+				files := filesOf(t, obj)
+				files[0], files[1] = files[1], files[0]
+			},
+		},
+		{
+			name: "rename old_path equals path",
+			mutate: func(t *testing.T, obj map[string]any) {
+				file := fileAt(t, obj, 4)
+				file["old_path"] = file["path"]
+			},
+		},
+		{
+			name: "copy old_path equals path",
+			mutate: func(t *testing.T, obj map[string]any) {
+				file := fileAt(t, obj, 4)
+				file["status"] = "copied"
+				file["old_path"] = file["path"]
+			},
+		},
+		{
 			name: "files wrong type",
 			mutate: func(t *testing.T, obj map[string]any) {
 				obj["files"] = "not-an-array"
@@ -460,6 +507,49 @@ func TestMetaV1RejectsInvalid(t *testing.T) {
 			t.Fatal("invalid UTF-8 payload unexpectedly validated")
 		}
 	})
+
+	for _, status := range []string{"unmerged", "unknown", "pairing_broken"} {
+		t.Run("unreachable status "+status, func(t *testing.T) {
+			obj := decodeBase(t)
+			fileAt(t, obj, 3)["status"] = status
+			data, err := json.Marshal(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schemas.ValidateMetaV1(data); err == nil {
+				t.Fatalf("status %q unexpectedly validated", status)
+			}
+		})
+	}
+
+	for _, length := range []int{1, 39, 41, 63, 65} {
+		t.Run(fmt.Sprintf("sha length %d", length), func(t *testing.T) {
+			obj := decodeBase(t)
+			obj["merge_base_sha"] = strings.Repeat("a", length)
+			data, err := json.Marshal(obj)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := schemas.ValidateMetaV1(data); err == nil {
+				t.Fatalf("SHA length %d unexpectedly validated", length)
+			}
+		})
+	}
+
+	for name, replacement := range map[string][2][]byte{
+		"decimal count":     {[]byte(`"additions": 12`), []byte(`"additions": 12.0`)},
+		"overflowing count": {[]byte(`"files_changed": 5`), []byte(`"files_changed": 1e999`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := bytes.Replace(readFixture(t), replacement[0], replacement[1], 1)
+			if bytes.Equal(data, readFixture(t)) {
+				t.Fatal("fixture replacement did not match")
+			}
+			if err := schemas.ValidateMetaV1(data); err == nil {
+				t.Fatal("payload unexpectedly validated")
+			}
+		})
+	}
 }
 
 func TestMetaV1ValidationErrorIncludesLocation(t *testing.T) {
