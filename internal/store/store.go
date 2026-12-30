@@ -27,7 +27,7 @@ type Store struct {
 // Open opens (creating if necessary) the database at path and migrates it to
 // the latest schema. The path must live outside the target repository's
 // working tree.
-func Open(path string) (*Store, error) {
+func Open(path string) (_ *Store, retErr error) {
 	if path == "" {
 		return nil, fmt.Errorf("store: open: %w: empty path", ErrInvalidPath)
 	}
@@ -46,19 +46,26 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: open %s: %w", path, err)
 	}
+	// If initialization fails, close the pool and surface a close failure
+	// alongside the primary error instead of discarding it.
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		if closeErr := db.Close(); closeErr != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("store: close %s after failed open: %w", path, closeErr))
+		}
+	}()
 
 	if err := db.Ping(); err != nil {
-		db.Close()
 		return nil, fmt.Errorf("store: ping %s: %w", path, err)
 	}
 
 	if err := ensureWAL(db); err != nil {
-		db.Close()
 		return nil, fmt.Errorf("store: enable WAL for %s: %w", path, err)
 	}
 
 	if err := migrate(db); err != nil {
-		db.Close()
 		return nil, fmt.Errorf("store: migrate %s: %w", path, err)
 	}
 
