@@ -41,7 +41,9 @@ completion signaling.
    `base_tip_sha`, `merge_base_sha`, `head_sha`, status, timestamps, cache-hit
    flag) from `artifacts` (cached `meta.v1.json` payloads containing
    `merge_base_sha` and `head_sha`, keyed by
-   `(merge_base_sha, head_sha, extractor_version)`; `repo_root` is not part of
+   `(merge_base_sha, head_sha, extractor_version, schema_version)`; the
+   payload's own `schema_version` field rides along in the key so contract
+   versions never cross-hit; `repo_root` is not part of
    the artifact or key; failed runs are never cached). `--force` bypasses
    cache lookup and upserts/replaces the artifact for that key. Concurrent runs
    for the same key may duplicate extraction work, but a unique constraint and

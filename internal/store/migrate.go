@@ -2,8 +2,20 @@ package store
 
 import (
 	"database/sql"
+	"embed"
 	"fmt"
+	"io/fs"
+	"sort"
+	"strconv"
+	"strings"
 )
+
+// Migrations live as numbered SQL files in migrations/, named
+// NNNN_description.sql (e.g. 0002_add_extractor_column.sql). Zero-padded
+// numbers make lexical order equal migration order.
+//
+//go:embed migrations/*.sql
+var migrationFS embed.FS
 
 // migration is one versioned, forward-only schema change.
 type migration struct {
@@ -11,11 +23,42 @@ type migration struct {
 	stmts   string
 }
 
-// migrations lists every schema version in order. Append new entries; never
-// edit or reorder entries that have shipped, since deployed databases have
+// migrations lists every schema version in order. Append new files; never
+// edit or rename files that have shipped, since deployed databases have
 // already recorded their version.
-var migrations = []migration{
-	// v1 (runs/steps/artifacts) lands in Stage 2.
+var migrations = loadMigrations()
+
+func loadMigrations() []migration {
+	entries, err := fs.ReadDir(migrationFS, "migrations")
+	if err != nil {
+		panic(fmt.Sprintf("store: read embedded migrations: %v", err))
+	}
+
+	var migs []migration
+	for _, e := range entries {
+		name := e.Name()
+		underscore := strings.IndexByte(name, '_')
+		if underscore < 0 || !strings.HasSuffix(name, ".sql") {
+			panic(fmt.Sprintf("store: migration file %q must match NNNN_description.sql", name))
+		}
+		version, err := strconv.Atoi(name[:underscore])
+		if err != nil {
+			panic(fmt.Sprintf("store: migration file %q: leading number: %v", name, err))
+		}
+		stmts, err := fs.ReadFile(migrationFS, "migrations/"+name)
+		if err != nil {
+			panic(fmt.Sprintf("store: read migration %q: %v", name, err))
+		}
+		migs = append(migs, migration{version: version, stmts: string(stmts)})
+	}
+
+	sort.Slice(migs, func(i, j int) bool { return migs[i].version < migs[j].version })
+	for i, m := range migs {
+		if m.version != i+1 {
+			panic(fmt.Sprintf("store: migration versions must be sequential from 1, got %d at index %d", m.version, i))
+		}
+	}
+	return migs
 }
 
 // migrate brings db up to the latest schema version. It is idempotent.
