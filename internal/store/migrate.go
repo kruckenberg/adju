@@ -61,10 +61,19 @@ func loadMigrations() []migration {
 	return migs
 }
 
-// migrate brings db up to the latest schema version. It is idempotent.
+// migrate brings db up to the latest schema version. It is idempotent and
+// safe under concurrent openers: the whole check-then-apply runs in one
+// BEGIN IMMEDIATE transaction (see store.go), so a connection that waited
+// on the write lock re-reads the committed version and applies nothing.
 // SQLite DDL is transactional, so a failed migration rolls back completely.
 func migrate(db *sql.DB) error {
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+	tx, err := db.Begin()
+	if err != nil {
+		return fmt.Errorf("migrate: begin: %w", err)
+	}
+	defer tx.Rollback() // no-op after Commit
+
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    INTEGER PRIMARY KEY,
 		applied_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 	)`); err != nil {
@@ -72,31 +81,22 @@ func migrate(db *sql.DB) error {
 	}
 
 	var current int
-	if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&current); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
 	}
 
 	for _, m := range migrations {
 		if m.version <= current {
-			continue
+			continue // already applied
 		}
 
-		tx, err := db.Begin()
-		if err != nil {
-			return fmt.Errorf("migration %d: begin: %w", m.version, err)
-		}
 		if _, err := tx.Exec(m.stmts); err != nil {
-			tx.Rollback()
 			return fmt.Errorf("migration %d: %w", m.version, err)
 		}
 		if _, err := tx.Exec(`INSERT INTO schema_migrations (version) VALUES (?)`, m.version); err != nil {
-			tx.Rollback()
 			return fmt.Errorf("migration %d: record: %w", m.version, err)
-		}
-		if err := tx.Commit(); err != nil {
-			return fmt.Errorf("migration %d: commit: %w", m.version, err)
 		}
 	}
 
-	return nil
+	return tx.Commit()
 }

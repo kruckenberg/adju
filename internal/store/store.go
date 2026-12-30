@@ -28,11 +28,15 @@ func Open(path string) (*Store, error) {
 	// foreign_keys and busy_timeout are per-connection settings; database/sql
 	// pools connections, so they must ride in the DSN rather than be Exec'd
 	// once after Open. journal_mode(WAL) persists in the file but costs
-	// nothing to set here and covers first open.
+	// nothing to set here and covers first open. _txlock=immediate makes every
+	// transaction take the write lock at BEGIN: a deferred tx that reads and
+	// then writes can hold a stale WAL snapshot, which surfaces as spurious
+	// SQLITE_BUSY or "already exists" errors under concurrent openers.
 	dsn := "file:" + filepath.ToSlash(path) +
 		"?_pragma=busy_timeout(5000)" +
 		"&_pragma=foreign_keys(1)" +
-		"&_pragma=journal_mode(WAL)"
+		"&_pragma=journal_mode(WAL)" +
+		"&_txlock=immediate"
 
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
