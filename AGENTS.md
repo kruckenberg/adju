@@ -10,6 +10,7 @@
 ## Commands
 - **Run tests:** `go test ./...`
 - **Build binary:** `go build ./cmd/adju`
+- **Tidy dependencies:** run `go mod tidy` after adding or changing a dependency so the `go.mod` direct/indirect classification stays accurate.
 - **Run locally:** `adju run --repo . --base main --head HEAD`
 - **Start UI:** `adju serve` (binds `127.0.0.1`, ephemeral port by default)
 
