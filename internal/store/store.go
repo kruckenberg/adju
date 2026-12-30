@@ -10,8 +10,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 
-	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
+	sqlite "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 )
 
 // ErrInvalidPath reports a database path Open refuses to serve.
@@ -50,6 +52,11 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("store: ping %s: %w", path, err)
 	}
 
+	if err := ensureWAL(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("store: enable WAL for %s: %w", path, err)
+	}
+
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: migrate %s: %w", path, err)
@@ -65,16 +72,19 @@ func Open(path string) (*Store, error) {
 //
 // foreign_keys and busy_timeout are per-connection settings; database/sql
 // pools connections, so they must ride in the DSN rather than be Exec'd once
-// after Open. journal_mode(WAL) persists in the file but costs nothing to set
-// here and covers first open. _txlock=immediate makes every transaction take
-// the write lock at BEGIN: a deferred tx that reads and then writes can hold
-// a stale WAL snapshot, which surfaces as spurious SQLITE_BUSY or "already
-// exists" errors under concurrent openers.
+// after Open. _txlock=immediate makes every transaction take the write lock
+// at BEGIN: a deferred tx that reads and then writes can hold a stale WAL
+// snapshot, which surfaces as spurious SQLITE_BUSY or "already exists" errors
+// under concurrent openers.
+//
+// WAL is enabled separately by ensureWAL rather than as a DSN pragma: a
+// concurrent open racing a rollback-journal -> WAL conversion can receive
+// SQLITE_BUSY immediately from PRAGMA journal_mode=WAL without busy_timeout
+// applying. Retrying in ensureWAL lets concurrent openers converge.
 func dsn(path string) string {
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout(5000)")
 	q.Add("_pragma", "foreign_keys(1)")
-	q.Add("_pragma", "journal_mode(WAL)")
 	q.Set("_txlock", "immediate")
 
 	u := url.URL{
@@ -83,6 +93,45 @@ func dsn(path string) string {
 		RawQuery: q.Encode(),
 	}
 	return u.String()
+}
+
+// ensureWAL converts the database file to WAL mode, retrying transient
+// SQLITE_BUSY failures when concurrent Open callers race the same conversion.
+// busy_timeout does not cover PRAGMA journal_mode=WAL's exclusive-lock step,
+// so the retry loop provides the wait.
+func ensureWAL(db *sql.DB) error {
+	const (
+		walTimeout = 5 * time.Second
+		retryDelay = 10 * time.Millisecond
+	)
+	deadline := time.Now().Add(walTimeout)
+
+	for {
+		var mode string
+		err := db.QueryRow(`PRAGMA journal_mode=WAL`).Scan(&mode)
+		switch {
+		case err == nil && strings.EqualFold(mode, "wal"):
+			return nil
+		case err == nil:
+			if time.Now().After(deadline) {
+				return fmt.Errorf("journal_mode = %q, want wal", mode)
+			}
+		case isSQLiteBusy(err):
+			if time.Now().After(deadline) {
+				return fmt.Errorf("timed out waiting for database lock: %w", err)
+			}
+		default:
+			return err
+		}
+		time.Sleep(retryDelay)
+	}
+}
+
+// isSQLiteBusy reports whether err is SQLITE_BUSY, including extended busy
+// result codes such as SQLITE_BUSY_SNAPSHOT.
+func isSQLiteBusy(err error) bool {
+	var sqliteErr *sqlite.Error
+	return errors.As(err, &sqliteErr) && sqliteErr.Code()&0xff == 5
 }
 
 // Close closes the underlying connection pool.
