@@ -53,6 +53,11 @@ func (s *Store) LookupArtifact(mergeBaseSHA, headSHA, extractorVersion, schemaVe
 // UpsertArtifact inserts or replaces the artifact for a key and returns its id.
 // The UNIQUE constraint on the key makes concurrent identical runs converge to
 // one row: the later write wins, but there is never a duplicate.
+//
+// Contract: the caller derives every key field from the schema-validated
+// payload — in particular schemaVersion must equal payload.schema_version
+// and the key SHAs must equal the payload's merge_base_sha/head_sha. The
+// store does not parse the payload, so this coherence is runner-enforced.
 func (s *Store) UpsertArtifact(mergeBaseSHA, headSHA, extractorVersion, schemaVersion, payload string) (int64, error) {
 	return upsertArtifact(s.DB, mergeBaseSHA, headSHA, extractorVersion, schemaVersion, payload)
 }
@@ -79,14 +84,27 @@ func (s *Store) FinalizeRunWithArtifact(runID int64, mergeBaseSHA, headSHA, extr
 			cache_hit = 0,
 			extractor_version = ?,
 			artifact_id = ?
-		WHERE id = ?`,
+		WHERE id = ? AND status = 'running'`,
 		extractorVersion, artifactID, runID,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("store: finalize run %d: %w", runID, err)
 	}
-	if err := expectUpdated(res, "run", runID); err != nil {
+	if n, err := res.RowsAffected(); err != nil {
 		return 0, fmt.Errorf("store: finalize run %d: %w", runID, err)
+	} else if n == 0 {
+		// Distinguish a missing run from a non-running one without leaving the
+		// tx holding the write lock.
+		var one int
+		err := tx.QueryRow(`SELECT 1 FROM runs WHERE id = ?`, runID).Scan(&one)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			return 0, fmt.Errorf("store: finalize run %d: %w", runID, ErrNotFound)
+		case err != nil:
+			return 0, fmt.Errorf("store: finalize run %d: check exists: %w", runID, err)
+		default:
+			return 0, fmt.Errorf("store: finalize run %d: %w", runID, ErrInvalidTransition)
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -96,8 +114,8 @@ func (s *Store) FinalizeRunWithArtifact(runID int64, mergeBaseSHA, headSHA, extr
 }
 
 // FinalizeRunFromCache completes a cache-hit run: mark ok and link to the
-// existing artifact without extraction. One statement, so no explicit
-// transaction is needed.
+// existing artifact without extraction. Only a running run can finalize;
+// one statement, so no explicit transaction is needed.
 func (s *Store) FinalizeRunFromCache(runID, artifactID int64, extractorVersion string) error {
 	res, err := s.DB.Exec(`
 		UPDATE runs SET
@@ -106,13 +124,13 @@ func (s *Store) FinalizeRunFromCache(runID, artifactID int64, extractorVersion s
 			cache_hit = 1,
 			extractor_version = ?,
 			artifact_id = ?
-		WHERE id = ?`,
+		WHERE id = ? AND status = 'running'`,
 		extractorVersion, artifactID, runID,
 	)
 	if err != nil {
 		return fmt.Errorf("store: finalize run %d from cache: %w", runID, err)
 	}
-	return expectUpdated(res, "run", runID)
+	return s.expectRunTransition(res, runID)
 }
 
 // upsertArtifact is the single upsert used by both the standalone

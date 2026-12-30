@@ -68,4 +68,12 @@ func TestOpenPragmas(t *testing.T) {
 	if fk != 1 {
 		t.Errorf("foreign_keys = %d, want 1", fk)
 	}
+
+	var busy int
+	if err := s.DB.QueryRow(`PRAGMA busy_timeout`).Scan(&busy); err != nil {
+		t.Fatalf("busy_timeout: %v", err)
+	}
+	if busy != 5000 {
+		t.Errorf("busy_timeout = %d, want 5000", busy)
+	}
 }

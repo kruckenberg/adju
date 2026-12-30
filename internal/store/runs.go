@@ -29,7 +29,7 @@ type Run struct {
 	MergeBaseSHA sql.NullString
 	HeadSHA      sql.NullString
 
-	Status RunStatus
+	Status   RunStatus
 	CacheHit bool
 
 	ExtractorVersion sql.NullString
@@ -41,6 +41,11 @@ type Run struct {
 
 // ErrNotFound reports a run or step id that does not exist.
 var ErrNotFound = errors.New("store: not found")
+
+// ErrInvalidTransition reports a lifecycle update rejected because the row
+// exists but is not in the state the update requires (e.g. finishing a
+// run that is already terminal).
+var ErrInvalidTransition = errors.New("store: invalid lifecycle transition")
 
 // CreateRun inserts a run row in 'running' state before ref resolution, so
 // that failures still leave history. The SHAs start NULL and are filled in
@@ -73,18 +78,19 @@ func (s *Store) ResolveRunRefs(runID int64, baseTipSHA, mergeBaseSHA, headSHA st
 }
 
 // SetRunStatus sets the run status; terminal statuses stamp finished_at.
+// Only a running run can transition, so terminal runs cannot be resurrected.
 func (s *Store) SetRunStatus(runID int64, status RunStatus) error {
 	res, err := s.DB.Exec(
 		`UPDATE runs
 		 SET status = ?,
 		     finished_at = CASE WHEN ? IN ('ok','failed') THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END
-		 WHERE id = ?`,
+		 WHERE id = ? AND status = 'running'`,
 		status, status, runID,
 	)
 	if err != nil {
 		return fmt.Errorf("store: set run status: %w", err)
 	}
-	return expectUpdated(res, "run", runID)
+	return s.expectRunTransition(res, runID)
 }
 
 // GetRun loads one run by id.
@@ -123,4 +129,26 @@ func expectUpdated(res sql.Result, what string, id int64) error {
 		return fmt.Errorf("store: update %s %d: %w", what, id, ErrNotFound)
 	}
 	return nil
+}
+
+// expectRunTransition classifies a zero-row guarded run update as
+// ErrNotFound (no such run) or ErrInvalidTransition (run exists but is not
+// running).
+func (s *Store) expectRunTransition(res sql.Result, runID int64) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("store: update run %d: %w", runID, err)
+	}
+	if n > 0 {
+		return nil
+	}
+	var one int
+	err = s.DB.QueryRow(`SELECT 1 FROM runs WHERE id = ?`, runID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("store: update run %d: %w", runID, ErrNotFound)
+	}
+	if err != nil {
+		return fmt.Errorf("store: update run %d: check exists: %w", runID, err)
+	}
+	return fmt.Errorf("store: update run %d: %w", runID, ErrInvalidTransition)
 }

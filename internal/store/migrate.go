@@ -85,6 +85,12 @@ func migrate(db *sql.DB) error {
 		return fmt.Errorf("read schema version: %w", err)
 	}
 
+	// A database written by a newer binary may contain tables and rows this
+	// binary does not understand; refuse rather than silently corrupt it.
+	if latest := migrations[len(migrations)-1].version; current > latest {
+		return fmt.Errorf("database schema v%d is newer than this binary supports (v%d); upgrade adju", current, latest)
+	}
+
 	for _, m := range migrations {
 		if m.version <= current {
 			continue // already applied
