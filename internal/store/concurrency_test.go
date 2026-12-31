@@ -27,7 +27,11 @@ func TestConcurrentRunsConvergeToOneArtifact(t *testing.T) {
 				t.Errorf("open %d: %v", i, err)
 				return
 			}
-			defer s.Close()
+			defer func() {
+				if err := s.Close(); err != nil {
+					t.Errorf("close %d: %v", i, err)
+				}
+			}()
 
 			runID, err := s.CreateRun("/repos/adju", "origin/HEAD", "HEAD")
 			if err != nil {
@@ -48,7 +52,11 @@ func TestConcurrentRunsConvergeToOneArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	defer s.Close()
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("close store: %v", err)
+		}
+	}()
 
 	var artifactCount int
 	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM artifacts`).Scan(&artifactCount); err != nil {

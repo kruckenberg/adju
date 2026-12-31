@@ -71,7 +71,9 @@ func migrate(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("migrate: begin: %w", err)
 	}
-	defer tx.Rollback() // no-op after Commit
+	defer func() {
+		_ = tx.Rollback() // no-op after Commit
+	}()
 
 	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
 		version    INTEGER PRIMARY KEY,

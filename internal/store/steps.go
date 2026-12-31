@@ -96,7 +96,9 @@ func (s *Store) ListSteps(runID int64) ([]Step, error) {
 	if err != nil {
 		return nil, fmt.Errorf("store: list steps for run %d: %w", runID, err)
 	}
-	defer rows.Close()
+	defer func() {
+		_ = rows.Close()
+	}()
 
 	var steps []Step
 	for rows.Next() {

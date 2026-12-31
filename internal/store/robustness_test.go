@@ -27,7 +27,9 @@ func TestOpenEscapesPathSpecials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open: %v", err)
 	}
-	s.Close()
+	if err := s.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
 
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("stat %q: %v", name, err)
@@ -39,7 +41,9 @@ func TestOpenEscapesPathSpecials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	s2.Close()
+	if err := s2.Close(); err != nil {
+		t.Fatalf("close reopened store: %v", err)
+	}
 }
 
 func TestNewerSchemaRejected(t *testing.T) {
@@ -52,7 +56,9 @@ func TestNewerSchemaRejected(t *testing.T) {
 	if _, err := s.DB.Exec(`INSERT INTO schema_migrations (version) VALUES (99)`); err != nil {
 		t.Fatalf("bump version: %v", err)
 	}
-	s.Close()
+	if err := s.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
 
 	_, err = Open(path)
 	if err == nil || !strings.Contains(err.Error(), "v99") {
