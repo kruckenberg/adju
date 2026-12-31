@@ -26,4 +26,5 @@
 - Put ephemeral scratchpads, draft prompts, and throwaway logs in gitignored `.work/`.
 - Use feature branches and PRs for meaningful vertical slices (so `adju` can dogfood its own PRs). Small docs/chore/bookkeeping updates can go straight to `main`.
 - **Branch naming:** `<type>/<bead-id>-<short-slug>` (e.g. `feat/adju-l6l.1-meta-v1-contract`). Use the child issue ID for issue-scoped work (it already carries the epic prefix); use the epic ID alone for cross-cutting/epic branches. Types: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`.
+- **Beads bookkeeping on main only:** Never commit `.beads/issues.jsonl` on a feature branch or include it in a PR diff. Sync it with `chore: sync beads state (<ids>)` commits directly to `main` via `/close`. Trivial bead changes may skip the feature branch/PR and be `/close`d directly on `main`.
 - Always run `go test ./...` before closing a task or opening a PR.

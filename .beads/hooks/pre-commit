@@ -1,4 +1,11 @@
 #!/usr/bin/env sh
+# Guardrail: keep beads bookkeeping off feature branches (and out of PRs).
+_branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+if [ "$_branch" != "main" ] && [ "$_branch" != "master" ] && \
+   git diff --cached --name-only --diff-filter=ACMR | grep -qx '.beads/issues.jsonl'; then
+  echo "beads guardrail: refusing to commit .beads/issues.jsonl on branch '${_branch:-detached}'; sync beads on main instead" >&2
+  exit 1
+fi
 # --- BEGIN BEADS INTEGRATION v1.4.2 ---
 # This section is managed by beads. Do not remove these markers.
 if command -v bd >/dev/null 2>&1; then

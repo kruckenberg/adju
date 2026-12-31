@@ -1,4 +1,11 @@
 #!/usr/bin/env sh
+# Guardrail: keep beads bookkeeping off feature branches (and out of PRs).
+_branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)
+if [ -n "$_branch" ] && [ "$_branch" != "main" ] && [ "$_branch" != "master" ] && \
+   git diff --name-only origin/main...HEAD -- .beads/issues.jsonl 2>/dev/null | grep -q .; then
+  echo "beads guardrail: branch '$_branch' changes .beads/issues.jsonl; keep bookkeeping out of PRs" >&2
+  exit 1
+fi
 # --- BEGIN BEADS INTEGRATION v1.4.2 ---
 # This section is managed by beads. Do not remove these markers.
 if command -v bd >/dev/null 2>&1; then
