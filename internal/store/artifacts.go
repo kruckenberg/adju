@@ -70,7 +70,9 @@ func (s *Store) FinalizeRunWithArtifact(runID int64, mergeBaseSHA, headSHA, extr
 	if err != nil {
 		return 0, fmt.Errorf("store: finalize run %d: begin: %w", runID, err)
 	}
-	defer tx.Rollback() // no-op after Commit
+	defer func() {
+		_ = tx.Rollback() // no-op after Commit
+	}()
 
 	artifactID, err := upsertArtifact(tx, mergeBaseSHA, headSHA, extractorVersion, schemaVersion, payload)
 	if err != nil {
