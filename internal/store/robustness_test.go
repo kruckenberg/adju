@@ -127,6 +127,93 @@ func TestTerminalTransitionsRejected(t *testing.T) {
 	}
 }
 
+// TestTerminalRunRejectsRefAndStepWrites pins the lifecycle guard on every
+// run-scoped write: once a run is terminal (ok or failed), its SHAs cannot be
+// overwritten, new steps cannot be added, and a still-running step cannot be
+// finished.
+func TestTerminalRunRejectsRefAndStepWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		finish func(*testing.T, *Store, int64)
+	}{
+		{
+			name: "ok",
+			finish: func(t *testing.T, s *Store, runID int64) {
+				t.Helper()
+				if _, err := s.FinalizeRunWithArtifact(runID, "mb", "hd", "v1", "meta.v1", `{}`); err != nil {
+					t.Fatalf("FinalizeRunWithArtifact: %v", err)
+				}
+			},
+		},
+		{
+			name: "failed",
+			finish: func(t *testing.T, s *Store, runID int64) {
+				t.Helper()
+				if err := s.SetRunStatus(runID, StatusFailed); err != nil {
+					t.Fatalf("SetRunStatus: %v", err)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := openTest(t)
+			runID, err := s.CreateRun("/repos/adju", "origin/HEAD", "HEAD")
+			if err != nil {
+				t.Fatalf("CreateRun: %v", err)
+			}
+			if err := s.ResolveRunRefs(runID, "base-tip", "mb", "hd"); err != nil {
+				t.Fatalf("ResolveRunRefs: %v", err)
+			}
+			// Leave one step running so we can prove step completion also
+			// honors the parent run's state after finalization.
+			if err := s.RecordStepStart(runID, "extract_meta"); err != nil {
+				t.Fatalf("RecordStepStart: %v", err)
+			}
+
+			tc.finish(t, s, runID)
+
+			if err := s.ResolveRunRefs(runID, "evil-base", "evil-mb", "evil-hd"); !errors.Is(err, ErrInvalidTransition) {
+				t.Errorf("ResolveRunRefs on terminal run: err=%v, want ErrInvalidTransition", err)
+			}
+			r, err := s.GetRun(runID)
+			if err != nil {
+				t.Fatalf("GetRun: %v", err)
+			}
+			if r.BaseTipSHA.String != "base-tip" || r.MergeBaseSHA.String != "mb" || r.HeadSHA.String != "hd" {
+				t.Errorf("terminal run SHAs changed: base_tip=%q merge_base=%q head=%q",
+					r.BaseTipSHA.String, r.MergeBaseSHA.String, r.HeadSHA.String)
+			}
+
+			if err := s.RecordStepStart(runID, "late_step"); !errors.Is(err, ErrInvalidTransition) {
+				t.Errorf("RecordStepStart on terminal run: err=%v, want ErrInvalidTransition", err)
+			}
+			if err := s.FinishStep(runID, "extract_meta", StatusOK, ""); !errors.Is(err, ErrInvalidTransition) {
+				t.Errorf("FinishStep on terminal run: err=%v, want ErrInvalidTransition", err)
+			}
+
+			steps, err := s.ListSteps(runID)
+			if err != nil {
+				t.Fatalf("ListSteps: %v", err)
+			}
+			if len(steps) != 1 || steps[0].Name != "extract_meta" {
+				t.Fatalf("terminal run steps = %+v, want only extract_meta", steps)
+			}
+			if steps[0].Status != StatusRunning || steps[0].FinishedAt != "" || steps[0].DurationMS != 0 || steps[0].Error != "" {
+				t.Errorf("terminal run step mutated: %+v", steps[0])
+			}
+		})
+	}
+
+	// Missing runs are still ErrNotFound, not ErrInvalidTransition.
+	s := openTest(t)
+	if err := s.ResolveRunRefs(9999, "a", "b", "c"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("ResolveRunRefs on missing run: err=%v, want ErrNotFound", err)
+	}
+	if err := s.RecordStepStart(9999, "resolve_refs"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RecordStepStart on missing run: err=%v, want ErrNotFound", err)
+	}
+}
+
 func TestForeignKeyEnforcement(t *testing.T) {
 	s := openTest(t)
 
