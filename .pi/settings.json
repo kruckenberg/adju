@@ -1,0 +1,13 @@
+{
+  "subagents": {
+    "agentOverrides": {
+      "worker": {
+        "model": "opencode-go/deepseek-v4.1-flash-1214"
+      },
+      "reviewer": {
+        "model": "opencode-go/glm-5.3",
+        "inheritProjectContext": false
+      }
+    }
+  }
+}
