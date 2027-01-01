@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -82,5 +83,55 @@ func TestRunLifecycleAndSteps(t *testing.T) {
 	// Duplicate step name within a run is rejected by the UNIQUE constraint.
 	if err := s.RecordStepStart(runID, "resolve_refs"); err == nil {
 		t.Errorf("duplicate step name accepted")
+	}
+}
+
+// TestInvalidStatusRejected pins up-front status validation: every
+// status-taking API returns the typed sentinel naming the bad value and
+// performs no write.
+func TestInvalidStatusRejected(t *testing.T) {
+	s := openTest(t)
+	runID, err := s.CreateRun("/repos/adju", "origin/HEAD", "HEAD")
+	if err != nil {
+		t.Fatalf("CreateRun: %v", err)
+	}
+	if err := s.RecordStepStart(runID, "extract_meta"); err != nil {
+		t.Fatalf("RecordStepStart: %v", err)
+	}
+
+	for _, bad := range []RunStatus{"", "bogus"} {
+		quoted := `"` + string(bad) + `"`
+		err := s.SetRunStatus(runID, bad)
+		if !errors.Is(err, ErrInvalidStatus) {
+			t.Errorf("SetRunStatus(%q): err=%v, want ErrInvalidStatus", bad, err)
+		}
+		if !strings.Contains(err.Error(), quoted) {
+			t.Errorf("SetRunStatus(%q): err=%v does not name offending value %s", bad, err, quoted)
+		}
+
+		err = s.FinishStep(runID, "extract_meta", bad, "boom")
+		if !errors.Is(err, ErrInvalidStatus) {
+			t.Errorf("FinishStep(%q): err=%v, want ErrInvalidStatus", bad, err)
+		}
+		if !strings.Contains(err.Error(), quoted) {
+			t.Errorf("FinishStep(%q): err=%v does not name offending value %s", bad, err, quoted)
+		}
+	}
+
+	r, err := s.GetRun(runID)
+	if err != nil {
+		t.Fatalf("GetRun: %v", err)
+	}
+	if r.Status != StatusRunning || r.FinishedAt.Valid {
+		t.Errorf("run mutated by invalid status: status=%q finished=%v", r.Status, r.FinishedAt.Valid)
+	}
+
+	steps, err := s.ListSteps(runID)
+	if err != nil {
+		t.Fatalf("ListSteps: %v", err)
+	}
+	if len(steps) != 1 || steps[0].Status != StatusRunning ||
+		steps[0].FinishedAt != "" || steps[0].DurationMS != 0 || steps[0].Error != "" {
+		t.Errorf("step mutated by invalid status: %+v", steps)
 	}
 }

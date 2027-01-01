@@ -47,6 +47,23 @@ var ErrNotFound = errors.New("store: not found")
 // run that is already terminal).
 var ErrInvalidTransition = errors.New("store: invalid lifecycle transition")
 
+// ErrInvalidStatus reports a status argument outside the values the schema
+// CHECK constraint accepts (running, ok, failed). Callers can test for it
+// with errors.Is instead of matching raw sqlite constraint errors.
+var ErrInvalidStatus = errors.New("store: invalid status")
+
+// validateRunStatus rejects a status that the schema CHECK constraint would
+// refuse, naming the offending value so callers get a typed error before any
+// write is attempted.
+func validateRunStatus(status RunStatus) error {
+	switch status {
+	case StatusRunning, StatusOK, StatusFailed:
+		return nil
+	default:
+		return fmt.Errorf("%w: %q", ErrInvalidStatus, status)
+	}
+}
+
 // CreateRun inserts a run row in 'running' state before ref resolution, so
 // that failures still leave history. The SHAs start NULL and are filled in
 // by ResolveRunRefs.
@@ -83,6 +100,9 @@ func (s *Store) ResolveRunRefs(runID int64, baseTipSHA, mergeBaseSHA, headSHA st
 // SetRunStatus sets the run status; terminal statuses stamp finished_at.
 // Only a running run can transition, so terminal runs cannot be resurrected.
 func (s *Store) SetRunStatus(runID int64, status RunStatus) error {
+	if err := validateRunStatus(status); err != nil {
+		return fmt.Errorf("store: set run status on run %d: %w", runID, err)
+	}
 	res, err := s.DB.Exec(
 		`UPDATE runs
 		 SET status = ?,
