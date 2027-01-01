@@ -29,6 +29,9 @@ func (s *Store) RecordStepStart(runID int64, name string) error {
 // running run can be finished; a second finish, a finish of a never-started
 // step, or a finish after the run became terminal is rejected.
 func (s *Store) FinishStep(runID int64, name string, status RunStatus, errMsg string) error {
+	if err := validateRunStatus(status); err != nil {
+		return fmt.Errorf("store: finish step %q on run %d: %w", name, runID, err)
+	}
 	if status == StatusRunning {
 		return fmt.Errorf("store: finish step %q on run %d: %w: cannot finish a step as running", name, runID, ErrInvalidTransition)
 	}
