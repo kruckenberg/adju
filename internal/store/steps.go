@@ -6,23 +6,28 @@ import (
 	"fmt"
 )
 
-// RecordStepStart inserts a 'running' step row. The UNIQUE (run_id, name)
-// constraint rejects a duplicate step name within one run.
+// RecordStepStart inserts a 'running' step row for a running run. Only a
+// running run can record steps, so terminal runs cannot grow new steps. The
+// UNIQUE (run_id, name) constraint rejects a duplicate step name within one
+// run.
 func (s *Store) RecordStepStart(runID int64, name string) error {
-	_, err := s.DB.Exec(
-		`INSERT INTO steps (run_id, name) VALUES (?, ?)`,
-		runID, name,
+	res, err := s.DB.Exec(
+		`INSERT INTO steps (run_id, name)
+		 SELECT ?, ?
+		 WHERE EXISTS (SELECT 1 FROM runs WHERE id = ? AND status = 'running')`,
+		runID, name, runID,
 	)
 	if err != nil {
 		return fmt.Errorf("store: record step %q: %w", name, err)
 	}
-	return nil
+	return s.expectRunRunning(res, runID, fmt.Sprintf("record step %q on run %d", name, runID))
 }
 
 // FinishStep marks a running step terminal and computes its duration from
 // the persisted started_at, so the runner never needs to track timing in
-// memory. An empty errMsg is stored as NULL. Only a running step can be
-// finished; a second finish or a finish of a never-started step is rejected.
+// memory. An empty errMsg is stored as NULL. Only a running step of a
+// running run can be finished; a second finish, a finish of a never-started
+// step, or a finish after the run became terminal is rejected.
 func (s *Store) FinishStep(runID int64, name string, status RunStatus, errMsg string) error {
 	if status == StatusRunning {
 		return fmt.Errorf("store: finish step %q on run %d: %w: cannot finish a step as running", name, runID, ErrInvalidTransition)
@@ -33,8 +38,9 @@ func (s *Store) FinishStep(runID int64, name string, status RunStatus, errMsg st
 			finished_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
 			duration_ms = CAST((julianday(strftime('%Y-%m-%dT%H:%M:%fZ','now')) - julianday(started_at)) * 86400000 AS INTEGER),
 			error = NULLIF(?, '')
-		WHERE run_id = ? AND name = ? AND status = 'running'`,
-		status, errMsg, runID, name,
+		WHERE run_id = ? AND name = ? AND status = 'running'
+		  AND EXISTS (SELECT 1 FROM runs WHERE id = ? AND status = 'running')`,
+		status, errMsg, runID, name, runID,
 	)
 	if err != nil {
 		return fmt.Errorf("store: finish step %q on run %d: %w", name, runID, err)

@@ -65,16 +65,19 @@ func (s *Store) CreateRun(repoRoot, baseRef, headRef string) (int64, error) {
 	return id, nil
 }
 
-// ResolveRunRefs records the resolved SHAs once resolve_refs succeeds.
+// ResolveRunRefs records the resolved SHAs once resolve_refs succeeds. Only
+// a running run can resolve refs, so terminal runs cannot have their SHAs
+// rewritten after finalization.
 func (s *Store) ResolveRunRefs(runID int64, baseTipSHA, mergeBaseSHA, headSHA string) error {
 	res, err := s.DB.Exec(
-		`UPDATE runs SET base_tip_sha = ?, merge_base_sha = ?, head_sha = ? WHERE id = ?`,
+		`UPDATE runs SET base_tip_sha = ?, merge_base_sha = ?, head_sha = ?
+		 WHERE id = ? AND status = 'running'`,
 		baseTipSHA, mergeBaseSHA, headSHA, runID,
 	)
 	if err != nil {
 		return fmt.Errorf("store: resolve run refs: %w", err)
 	}
-	return expectUpdated(res, "run", runID)
+	return s.expectRunRunning(res, runID, fmt.Sprintf("update run %d", runID))
 }
 
 // SetRunStatus sets the run status; terminal statuses stamp finished_at.
@@ -90,7 +93,7 @@ func (s *Store) SetRunStatus(runID int64, status RunStatus) error {
 	if err != nil {
 		return fmt.Errorf("store: set run status: %w", err)
 	}
-	return s.expectRunTransition(res, runID)
+	return s.expectRunRunning(res, runID, fmt.Sprintf("update run %d", runID))
 }
 
 // GetRun loads one run by id.
@@ -118,26 +121,15 @@ func (s *Store) GetRun(runID int64) (*Run, error) {
 	return &r, nil
 }
 
-// expectUpdated turns a zero-row UPDATE into ErrNotFound; drivers do not do
-// this themselves.
-func expectUpdated(res sql.Result, what string, id int64) error {
+// expectRunRunning classifies the result of a write whose SQL guard required
+// the parent run to still be running. A write that affected a row returns
+// nil; a zero-row write is ErrNotFound when the run is missing and
+// ErrInvalidTransition when the run exists but is terminal. op labels the
+// write in returned errors.
+func (s *Store) expectRunRunning(res sql.Result, runID int64, op string) error {
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: update %s %d: %w", what, id, err)
-	}
-	if n == 0 {
-		return fmt.Errorf("store: update %s %d: %w", what, id, ErrNotFound)
-	}
-	return nil
-}
-
-// expectRunTransition classifies a zero-row guarded run update as
-// ErrNotFound (no such run) or ErrInvalidTransition (run exists but is not
-// running).
-func (s *Store) expectRunTransition(res sql.Result, runID int64) error {
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("store: update run %d: %w", runID, err)
+		return fmt.Errorf("store: %s: %w", op, err)
 	}
 	if n > 0 {
 		return nil
@@ -145,10 +137,10 @@ func (s *Store) expectRunTransition(res sql.Result, runID int64) error {
 	var one int
 	err = s.DB.QueryRow(`SELECT 1 FROM runs WHERE id = ?`, runID).Scan(&one)
 	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("store: update run %d: %w", runID, ErrNotFound)
+		return fmt.Errorf("store: %s: %w", op, ErrNotFound)
 	}
 	if err != nil {
-		return fmt.Errorf("store: update run %d: check exists: %w", runID, err)
+		return fmt.Errorf("store: %s: check exists: %w", op, err)
 	}
-	return fmt.Errorf("store: update run %d: %w", runID, ErrInvalidTransition)
+	return fmt.Errorf("store: %s: %w", op, ErrInvalidTransition)
 }

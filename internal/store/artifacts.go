@@ -132,7 +132,7 @@ func (s *Store) FinalizeRunFromCache(runID, artifactID int64, extractorVersion s
 	if err != nil {
 		return fmt.Errorf("store: finalize run %d from cache: %w", runID, err)
 	}
-	return s.expectRunTransition(res, runID)
+	return s.expectRunRunning(res, runID, fmt.Sprintf("update run %d", runID))
 }
 
 // upsertArtifact is the single upsert used by both the standalone
