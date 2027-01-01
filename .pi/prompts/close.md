@@ -5,8 +5,8 @@ argument-hint: "[reason]"
 
 Finish a bead. Invoking this command authorizes merging its PR when on a
 feature branch, pushing the beads bookkeeping commit to `main`, and deleting
-the feature branch (local and remote). It does not authorize committing
-pending work changes, unrelated pushes, or `bd dolt push`.
+the local feature branch. It does not authorize committing pending work
+changes or unrelated pushes.
 
 Determine the path from `git branch --show-current`.
 
@@ -49,10 +49,9 @@ Then, in order:
    --merge`), and `git pull --ff-only origin main` so the merge is local.
 3. Run **Update beads on main** below.
 4. Run **Commit and push bookkeeping** below.
-5. **Clean up the feature branch** — delete the remote branch if it still
-   exists (`git push origin --delete <branch>`; report if the remote refuses)
-   and delete the local branch with `git branch -d <branch>` (never `-D`). Stay
-   on `main`.
+5. **Clean up the feature branch** — delete the local branch with
+   `git branch -d <branch>` (never `-D`). The remote branch is deleted
+   automatically when the PR merges. Stay on `main`.
 6. Go to **Hand off**.
 
 ## Quality gates
@@ -82,5 +81,4 @@ duplicate bookkeeping commit.
 
 Report the path taken, changed files, validation results, merge commit (Path B),
 beads created/closed, the bookkeeping commit/push, cleanup status (Path B), and
-any blocked step with its exact command and error. Show `git status` and suggest
-`bd dolt push` if beads data is unsynced; do not run it without approval.
+any blocked step with its exact command and error. Show `git status`.
